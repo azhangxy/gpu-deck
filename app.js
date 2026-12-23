@@ -172,6 +172,9 @@ async function cloud(op,payload,token=access){
 }
 const action=(op,data={})=>request('action',{op,...data});
 function lock(message=''){
+  hide();devices=[];info={};hist={};cloudSeries={};procSamples.clear();onlineAt=0;
+  alerts=[];oldEvents=[];remoteReady=false;page='home';device='*';gpu='';mine=false;query='';graphics=false;
+  for(const el of ['#content','#heading','#side','#machines','#bottom','#tabs','#mobilebar'])$(el).replaceChildren();
   $('#shell').hidden=true;$('#welcome').hidden=false;
   $('#welcome').innerHTML=`<section class="login">${brand}<h1>${local?'打开本机控制台':'连接你的设备'}</h1>
   <p>${local?'从工作站运行「启动 GPU Deck」，浏览器将自动打开已验证的本机页面。':'在工作站打开 GPU Deck 的「设置 → 配对外网设备」，扫描二维码，或输入一次性配对码。'}</p>
@@ -234,9 +237,11 @@ function remind(next){
 const NotificationAllowed=()=>('Notification' in window)&&Notification.permission==='granted';
 async function refresh(force=false){
   if(!access||(!force&&(waiting||document.hidden||Date.now()<retryAfter)))return;
+  const session=access,mode=local;
   waiting=true;
   try{
     const n=local?await request('overview'):await fetchCloud();
+    if(session!==access||mode!==local)return;
     remind(n);info=n;devices=n.devices;onlineAt=Date.now();retryAfter=0;rememberProcesses();
     if(!devices.some(d=>d.id===device))device='*';
     $('#welcome').hidden=true;$('#shell').hidden=false;
@@ -244,6 +249,7 @@ async function refresh(force=false){
     if(force||!$('#side').childElementCount)render();
     else{sidebar();header();if(page==='home')updateHome();else if(page==='jobs')jobsPage();else if(page==='events')eventPage();else if(page==='settings'&&!dlg)settingsPage()}
   }catch(e){
+    if(session!==access||mode!==local)return;
     if(e.message==='auth'){if(!local)localStorage.removeItem('viewer');access='';lock('验证已过期，请重新打开。');return}
     retryAfter=Date.now()+5000;
     if(!onlineAt){$('#welcome').innerHTML=`<div class="login">${brand}<h2>暂时无法连接</h2><p class="mt">请检查网络和采集服务，页面会自动重试。</p><div class="mt">${btn('retry','RefreshCw','重试')}</div></div>`}
@@ -684,6 +690,11 @@ document.addEventListener('keydown',e=>{
 });
 mob.addEventListener('change',()=>{if(onlineAt)render()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+window.addEventListener('storage',e=>{
+ if(!desktop&&e.key==='viewer'&&!e.newValue){
+  access='';disconnect();lock('已在其他页面退出。')
+ }
+});
 if(desktop&&init.has('open')){
  fetch('./api/launch',{method:'POST',headers:{'X-Deck-Launch':init.get('open')}}).then(r=>r.json()).then(async r=>{sessionStorage.entry=access=r.entry;await refresh(true);if(init.has('pairing')){navigate('settings');pairing().catch(warn)}}).catch(()=>lock('启动链接已失效，请重新运行启动程序。'))
 }
