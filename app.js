@@ -101,6 +101,26 @@ let access=local?sessionStorage.entry:localStorage.viewer;
 let page='home', device='*', gpu='', mine=false, graphics=false, query='', order='mem',ascending=false, info={}, onlineAt=0, compact=false, dlg='', hist={}, range=60, metric=1;
 let devices=[],loading=false,alerts=[],oldEvents=[],sparkID=0,cloudSeries={},waiting=false,retryAfter=0;
 let fileHost='',filePath='.',files=[],fileBusy='',jobLog=null,jobTimer,closeTerm,focusKey='',lastFocusAt=0,latestTime=0;
+let inspecting='',procSamples=new Map();
+function rememberProcesses(){
+ const onScreen=new Set();
+ for(const p of anyProcs()){
+  const d=host(p.device);if(d.status!=='online')continue;
+  onScreen.add(p.k);
+  const series=procSamples.get(p.k)||[];
+  if(series.at(-1)?.[0]!==d.ts)series.push([d.ts,p.mem,p.util]);
+  procSamples.set(p.k,series.slice(-120))
+ }
+ for(const k of procSamples.keys())if(!onScreen.has(k)&&k!==inspecting)procSamples.delete(k)
+ if(inspecting&&$('#liveproc')){
+  const p=anyProcs().find(x=>x.k===inspecting);
+  if(p&&onScreen.has(inspecting))$('#liveproc').innerHTML=processStats(p);
+  else if(!$('#inactiveProc')){
+   $('#liveproc').insertAdjacentHTML('afterbegin','<p id="inactiveProc" class="note">已结束或连接中断，保留最后一次采样。</p>');
+   const x=$('#panel [data-do=stopProc]');if(x)x.disabled=true
+  }
+ }
+}
 const entries=[['home','LayoutDashboard','概览'],['jobs','ListChecks','任务'],['files','ArrowRightLeft','文件传输'],['history','History','历史记录'],['events','Bell','通知'],['settings','Settings','设置']];
 const modes={light:'浅色',dark:'深色',system:'跟随系统'};
 const theme=()=>{const m=localStorage.mode||'system';document.documentElement.dataset.mode=m==='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):m};
@@ -129,7 +149,7 @@ const params=pairs=>`<div class="params">${pairs.map(([k,v])=>`<div><small>${esc
 function toast(msg){clearTimeout(toast.t);$('#toast').textContent=msg;$('#toast').classList.add('on');toast.t=setTimeout(()=>$('#toast').classList.remove('on'),3900)}
 function hide(){
   clearInterval(jobTimer);if(closeTerm){closeTerm();closeTerm=null}
-  $('#over').hidden=true;$('#panel').innerHTML='';dlg='';document.body.style.overflow='';
+  $('#over').hidden=true;$('#panel').innerHTML='';dlg='';inspecting='';document.body.style.overflow='';
 }
 function show(t,html,wide=false){
   hide();dlg=t;$('#over').hidden=false;$('#panel').className=wide?'wide':'';$('#panel').setAttribute('aria-label',t);
@@ -217,7 +237,7 @@ async function refresh(force=false){
   waiting=true;
   try{
     const n=local?await request('overview'):await fetchCloud();
-    remind(n);info=n;devices=n.devices;onlineAt=Date.now();retryAfter=0;
+    remind(n);info=n;devices=n.devices;onlineAt=Date.now();retryAfter=0;rememberProcesses();
     if(!devices.some(d=>d.id===device))device='*';
     $('#welcome').hidden=true;$('#shell').hidden=false;
     if(!local&&!Object.keys(hist).length&&devices.length&&!loading)readHistory(60).then(()=>{if(page==='home'&&!linked)updateHome()}).catch(()=>{});
@@ -363,12 +383,20 @@ function gpuInfo(k){
  <h3 class="mt">按用户汇总计算进程</h3>${Object.entries(byUser).map(([name,a])=>`<div class="between"><span>${esc(name)} · ${a.count} 个进程</span>${a.mb?memory(a.mb):'—'}</div>`).join('')||'<p class="sub">无计算进程</p>'}
  ${btn('inspect','ListChecks','查看进程','',k)}${local?btn('new','Plus','在这张卡上新建任务','primary',k):''}</div>`)
 }
+function processStats(p){
+ const d=host(p.device),series=procSamples.get(p.k)||[],max=d.cards.find(c=>c.idx===p.gpu)?.total||1;
+ const row=(title,val,i,limit)=>`<div class="mt"><div class="between"><strong>${title}</strong>${val}</div><div class="historygraph" style="height:82px">${trace(series.map(s=>s[i]),limit,true)}</div></div>`;
+ return params([['用户',p.user+(p.mine?'（我）':'')],['PID',p.pid],['运行时长',p.start?dur(d.ts-p.start):'—'],['CPU（单核 100%）',fmt(p.cpu,'%',1)]])+
+ row('专用显存',memory(p.mem),1,max)+row(d.os==='Windows'?'最繁忙 GPU 引擎':'GPU 计算利用率',fmt(p.util,'%'),2,100)+
+ `<div class="between mt"><small>本次浏览 · 最近 ${series.length} 次采样</small><small>${clock(d.ts)}</small></div>`
+}
 function processInfo(id){
  const p=anyProcs().find(p=>p.k===id);if(!p)return toast('进程已退出');
  const d=host(p.device);
  show('进程详情',`<h2>${esc(p.name)}</h2><p class="sub m8">${esc(d.name)} · GPU ${p.gpu}</p><div class="line"></div>
- ${params([['用户',p.user+(p.mine?'（我）':'')],['PID',p.pid],['显存占用',memory(p.mem)],['计算利用率',fmt(p.util,'%')],['运行时长',p.start?dur(d.ts-p.start):'—'],['类型',p.graphics?'图形 / 其他':'计算进程']])}
+ <div id="liveproc">${processStats(p)}</div>
  <div class="line"></div><div class="stack">${p.mine&&local&&!p.graphics?btn('stopProc','CircleStop','停止此进程','danger',id):'<p class="note">此进程只读，无法在这里停止。</p>'}<small>未提供的采样值显示为「—」。系统和共享内存可能使进程之和与整卡用量不同。</small></div>`)
+ inspecting=id;
 }
 function form(fields,submit='保存'){return `<form class="stack" id="modalform">${fields}<div class="formactions">${btn('close','','取消')}<button class="primary" type="submit">${submit}</button></div></form>`}
 function submit(fn){
@@ -656,6 +684,9 @@ document.addEventListener('keydown',e=>{
 });
 mob.addEventListener('change',()=>{if(onlineAt)render()});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
-if(!local&&init.has('pair')){lock();redeem(init.get('pair'))}
+if(desktop&&init.has('open')){
+ fetch('./api/launch',{method:'POST',headers:{'X-Deck-Launch':init.get('open')}}).then(r=>r.json()).then(async r=>{sessionStorage.entry=access=r.entry;await refresh(true);if(init.has('pairing')){navigate('settings');pairing().catch(warn)}}).catch(()=>lock('启动链接已失效，请重新运行启动程序。'))
+}
+else if(!local&&init.has('pair')){lock();redeem(init.get('pair'))}
 else if(access)refresh(true);else lock();
 setInterval(()=>refresh(),local?2600:8500);
