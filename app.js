@@ -95,10 +95,11 @@ async function remoteDownload(f){
 const endpoint='https://dhsbchgezfqvljgxudcy.supabase.co/functions/v1/gpu-monitor';
 const publicSite='https://azhangxy.github.io/gpu-deck/';
 const init=new URLSearchParams(location.hash.slice(1));
-if(location.hash) history.replaceState(null,'',location.pathname);
+const landing=new URLSearchParams(location.search).get('page')==='accounts'?'accounts':'home';
+if(location.hash) history.replaceState(null,'',location.pathname+(landing==='accounts'?'?page=accounts':''));
 if(desktop&&init.has('entry'))sessionStorage.entry=init.get('entry');
 let access=local?sessionStorage.entry:localStorage.viewer;
-let page='home', device='*', gpu='', mine=false, graphics=false, query='', order='mem',ascending=false, info={}, onlineAt=0, compact=false, dlg='', hist={}, range=60, metric=1;
+let page=landing, device='*', gpu='', mine=false, graphics=false, query='', order='mem',ascending=false, info={}, onlineAt=0, compact=false, dlg='', hist={}, range=60, metric=1;
 let devices=[],loading=false,alerts=[],oldEvents=[],sparkID=0,cloudSeries={},waiting=false,retryAfter=0;
 let fileHost='',filePath='.',files=[],fileBusy='',jobLog=null,jobTimer,closeTerm,focusKey='',lastFocusAt=0,latestTime=0;
 let inspecting='',procSamples=new Map();
@@ -121,7 +122,7 @@ function rememberProcesses(){
   }
  }
 }
-const entries=[['home','LayoutDashboard','概览'],['jobs','ListChecks','任务'],['files','ArrowRightLeft','文件传输'],['history','History','历史记录'],['events','Bell','通知'],['settings','Settings','设置']];
+const entries=[['home','LayoutDashboard','概览'],['jobs','ListChecks','任务'],['files','ArrowRightLeft','文件传输'],['history','History','历史记录'],['events','Bell','通知'],['accounts','Users','账号与额度'],['settings','Settings','设置']];
 const modes={light:'浅色',dark:'深色',system:'跟随系统'};
 const theme=()=>{const m=localStorage.mode||'system';document.documentElement.dataset.mode=m==='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):m};
 theme();matchMedia('(prefers-color-scheme:dark)').addEventListener('change',theme);
@@ -172,8 +173,9 @@ async function cloud(op,payload,token=access){
 }
 const action=(op,data={})=>request('action',{op,...data});
 function lock(message=''){
+  accountsPage.previous='';
   hide();devices=[];info={};hist={};cloudSeries={};procSamples.clear();onlineAt=0;
-  alerts=[];oldEvents=[];remoteReady=false;page='home';device='*';gpu='';mine=false;query='';graphics=false;
+  alerts=[];oldEvents=[];remoteReady=false;page=landing;device='*';gpu='';mine=false;query='';graphics=false;
   for(const el of ['#content','#heading','#side','#machines','#bottom','#tabs','#mobilebar'])$(el).replaceChildren();
   $('#shell').hidden=true;$('#welcome').hidden=false;
   $('#welcome').innerHTML=`<section class="login">${brand}<h1>${local?'打开本机控制台':'连接你的设备'}</h1>
@@ -206,7 +208,8 @@ async function fetchCloud(){
     }
     return d;
   });
-  return {devices:result,now:v.now,events:work?.snapshot.events||[],rule:JSON.parse(localStorage.rules||'{"enabled":false,"device":"*","gb":10,"minutes":5}')}
+  return {devices:result,now:v.now,accounts:work?.snapshot.accounts||[],accountsOffline:!work||v.now-Date.parse(work.updated_at)/1000>90,
+    events:work?.snapshot.events||[],rule:JSON.parse(localStorage.rules||'{"enabled":false,"device":"*","gb":10,"minutes":5}')}
 }
 function remind(next){
   if(local){
@@ -247,13 +250,13 @@ async function refresh(force=false){
     $('#welcome').hidden=true;$('#shell').hidden=false;
     if(!local&&!Object.keys(hist).length&&devices.length&&!loading)readHistory(60).then(()=>{if(page==='home'&&!linked)updateHome()}).catch(()=>{});
     if(force||!$('#side').childElementCount)render();
-    else{sidebar();header();if(page==='home')updateHome();else if(page==='jobs')jobsPage();else if(page==='events')eventPage();else if(page==='settings'&&!dlg)settingsPage()}
+    else{sidebar();header();if(page==='home')updateHome();else if(page==='jobs')jobsPage();else if(page==='events')eventPage();else if(page==='settings'&&!dlg)settingsPage();else if(page==='accounts'&&!dlg)accountsPage()}
   }catch(e){
     if(session!==access||mode!==local)return;
     if(e.message==='auth'){if(!local)localStorage.removeItem('viewer');access='';lock('验证已过期，请重新打开。');return}
     retryAfter=Date.now()+5000;
     if(!onlineAt){$('#welcome').innerHTML=`<div class="login">${brand}<h2>暂时无法连接</h2><p class="mt">请检查网络和采集服务，页面会自动重试。</p><div class="mt">${btn('retry','RefreshCw','重试')}</div></div>`}
-    else{devices.forEach(d=>d.status='offline');header();if(page==='home')updateHome()}
+    else{devices.forEach(d=>d.status='offline');info.accountsOffline=true;header();if(page==='home')updateHome();else if(page==='accounts'&&!dlg)accountsPage()}
     if(force)console.warn('GPU Deck:',e.message)
   }finally{waiting=false}
 }
@@ -262,9 +265,9 @@ function navitem([id,icon,name],tab=false){
   return btn('nav',icon,tab&&id==='files'?'文件':name,active?'active':'',id,name)
 }
 function sidebar(){
-  $('#side').innerHTML=entries.slice(0,5).map(e=>navitem(e)).join('');
+  $('#side').innerHTML=entries.filter(e=>e[0]!=='settings').map(e=>navitem(e)).join('');
   $('#machines').innerHTML=devices.map(d=>btn('machine',d.os==='Windows'?'Monitor':'Server',`<span class="truncate">${esc(d.name)}</span><span class="end"><small>${d.cards?.length||'–'} 卡</small><i class="dot ${d.status}"></i></span>`,device===d.id&&page==='home'?'active':'',d.id,d.name)).join('')+(desktop?btn('add','Plus','添加机器','add'):'');
-  $('#bottom').innerHTML=navitem(entries[5])+`<div class="conn row">${ic(local?'ShieldCheck':'Cloud')}${linked?'直连 · 已验证':local?'本机控制台':'外网 · 只读'}</div>`;
+  $('#bottom').innerHTML=navitem(entries.find(e=>e[0]==='settings'))+`<div class="conn row">${ic(local?'ShieldCheck':'Cloud')}${linked?'直连 · 已验证':local?'本机控制台':'外网 · 只读'}</div>`;
   $('#mobilebar').innerHTML=brand+`<div class="row">${ib('nav','Bell','通知','events')}${ib('nav','Settings','设置','settings')}</div>`;
   $('#tabs').innerHTML=[...entries.slice(0,3),['more','Ellipsis','更多']].map(e=>navitem(e,true)).join('');
 }
@@ -274,7 +277,7 @@ function header(){
   const count=devices.filter(x=>x.status==='online').length;
   const summary=page==='home'?(d?`${d.os||'SSH'} · ${esc(d.user||'—')} · CPU ${fmt(d.cpu,'%')} · 内存 ${fmt(d.ram,'%')}`:
     `${count} 台${mob.matches?'':'机器'}在线 · ${cardsOf(devices).length} 张显卡`):
-    ({jobs:'查看后台运行的训练任务与输出',files:'浏览个人目录，在机器之间传输文件',history:'利用率、显存、温度与功耗',events:'资源提醒与任务动态',settings:'管理设备、访问权限与显示偏好'})[page];
+    ({jobs:'查看后台运行的训练任务与输出',files:'浏览个人目录，在机器之间传输文件',history:'利用率、显存、温度与功耗',events:'资源提醒与任务动态',accounts:'工作站已登录的服务与手动添加的账号',settings:'管理设备、访问权限与显示偏好'})[page];
   const last=Math.max(0,...devices.map(h=>h.received||0));
   let actions='';
   if(local&&['jobs','home'].includes(page))actions=btn('terminal','SquareTerminal','打开终端')+btn('new','Plus','新建任务','primary');
@@ -282,7 +285,7 @@ function header(){
   if(linked&&page==='home')actions=btn('disconnect','Lock','结束控制')+actions;
   if(desktop&&page==='settings')actions=btn('add','Plus','添加机器','primary');
   if(page==='events')actions=btn('rule','Bell','提醒规则','primary');
-  $('#heading').innerHTML=`<div><h1>${esc(title)}</h1><p>${summary}${page==='home'&&!d?`<span class="desktop muted">·　${retryAfter?'连接异常':'更新于 '+clock(last)}</span>`:''}</p></div><div class="actions">${actions||btn('retry','RefreshCw','刷新')}</div>${page==='home'?`<div class="mobile">${linked?ib('disconnect','Lock','结束控制'):local?ib('new','Plus','新建任务'):remoteReady?ib('unlock','ShieldCheck','验证控制'):`<small>${retryAfter?'连接异常':clock(last)}</small>`}</div>`:''}`;
+  $('#heading').innerHTML=`<div><h1>${esc(title)}</h1><p>${summary}${page==='home'&&!d?`<span class="desktop muted">·　${retryAfter?'连接异常':'更新于 '+clock(last)}</span>`:''}</p></div><div class="actions">${page==='accounts'?'':actions||btn('retry','RefreshCw','刷新')}</div>${page==='home'?`<div class="mobile">${linked?ib('disconnect','Lock','结束控制'):local?ib('new','Plus','新建任务'):remoteReady?ib('unlock','ShieldCheck','验证控制'):`<small>${retryAfter?'连接异常':clock(last)}</small>`}</div>`:''}`;
   document.title=title+' · GPU Deck';
 }
 function navigate(id){
@@ -290,7 +293,17 @@ function navigate(id){
   page=id;device='*';gpu='';query='';filePath='.';fileHost='';
   scrollTo(0,0);render()
 }
+function accountsPage(){
+  const next=accountView(), area=$('#content');
+  if(!area.childElementCount||accountsPage.previous!==next){
+    area.innerHTML=next;
+    accountsPage.previous=next
+  }
+}
 function render(){
+  if(page!=='accounts')accountsPage.previous='';
+  if((new URLSearchParams(location.search).get('page')==='accounts')!==(page==='accounts'))
+    history.replaceState(null,'',location.pathname+(page==='accounts'?'?page=accounts':''));
   sidebar();header();
   const area=$('#content');
   area.innerHTML='';
@@ -299,6 +312,7 @@ function render(){
   if(page==='history')historyPage();
   if(page==='files')filesPage();
   if(page==='settings')settingsPage();
+  if(page==='accounts')accountsPage();
   if(page==='events')eventPage()
 }
 function trace(values,max=100,large=false){
@@ -630,6 +644,7 @@ function copyFile(f){
 
 
 async function handle(a,v){
+ if(a.startsWith('acct'))return accountHandle(a,v);
  if(a==='close'){if(dlg==='验证远程控制'&&!linked)disconnect();return hide()}
  if(a==='unlock')return unlock();
  if(a==='disconnect')return disconnect('已恢复只读模式');
