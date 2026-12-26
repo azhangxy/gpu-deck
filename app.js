@@ -95,8 +95,10 @@ async function remoteDownload(f){
 const endpoint='https://dhsbchgezfqvljgxudcy.supabase.co/functions/v1/gpu-monitor';
 const publicSite='https://azhangxy.github.io/gpu-deck/';
 const init=new URLSearchParams(location.hash.slice(1));
-const landing=new URLSearchParams(location.search).get('page')==='accounts'?'accounts':'home';
-if(location.hash) history.replaceState(null,'',location.pathname+(landing==='accounts'?'?page=accounts':''));
+const routable=['jobs','accounts','storage',...(desktop?['access']:[])];
+const requested=new URLSearchParams(location.search).get('page');
+const landing=routable.includes(requested)?requested:'home';
+if(location.hash) history.replaceState(null,'',location.pathname+(landing==='home'?'':'?page='+landing));
 if(desktop&&init.has('entry'))sessionStorage.entry=init.get('entry');
 let access=local?sessionStorage.entry:localStorage.viewer;
 let page=landing, device='*', gpu='', mine=false, graphics=false, query='', order='mem',ascending=false, info={}, onlineAt=0, compact=false, dlg='', hist={}, range=60, metric=1;
@@ -122,7 +124,7 @@ function rememberProcesses(){
   }
  }
 }
-const entries=[['home','LayoutDashboard','概览'],['jobs','ListChecks','任务'],['files','ArrowRightLeft','文件传输'],['history','History','历史记录'],['events','Bell','通知'],['accounts','Users','账号与额度'],['settings','Settings','设置']];
+const entries=[['home','LayoutDashboard','概览'],['jobs','ListChecks','任务'],['files','ArrowRightLeft','文件传输'],['storage','HardDrive','存储空间'],['history','History','历史记录'],['events','Bell','通知'],['accounts','Users','账号与额度'],['settings','Settings','设置']];
 const modes={light:'浅色',dark:'深色',system:'跟随系统'};
 const theme=()=>{const m=localStorage.mode||'system';document.documentElement.dataset.mode=m==='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):m};
 theme();matchMedia('(prefers-color-scheme:dark)').addEventListener('change',theme);
@@ -173,7 +175,7 @@ async function cloud(op,payload,token=access){
 }
 const action=(op,data={})=>request('action',{op,...data});
 function lock(message=''){
-  accountsPage.previous='';
+  accountsPage.previous='';trainingPage.previous='';jobLog=null;
   hide();devices=[];info={};hist={};cloudSeries={};procSamples.clear();onlineAt=0;
   alerts=[];oldEvents=[];remoteReady=false;page=landing;device='*';gpu='';mine=false;query='';graphics=false;
   for(const el of ['#content','#heading','#side','#machines','#bottom','#tabs','#mobilebar'])$(el).replaceChildren();
@@ -196,9 +198,15 @@ async function fetchCloud(){
   const rows=v.records.sort((a,b)=>b.device.localeCompare(a.device));
   const work=rows.find(r=>r.device==='workstation');
   remoteReady=!!work?.snapshot.control&&v.now-Date.parse(work.updated_at)/1000<90;
+  const training=rows.find(r=>r.device==='training');
+  if(work?.snapshot.fallback && v.now-Date.parse(work.updated_at)/1000<90 &&
+     (!training || Date.parse(work.updated_at)-Date.parse(training.updated_at)>60000)){
+    const backup={device:'training',snapshot:work.snapshot.fallback,updated_at:work.updated_at};
+    if(training)Object.assign(training,backup);else rows.push(backup)
+  }
   for(const s of work?.snapshot.extra||[])rows.push({device:s.device,snapshot:s,updated_at:work.updated_at});
   const result=rows.map(row=>{
-    const d={...row.snapshot,id:row.device,received:Date.parse(row.updated_at)/1000,issue:'',recent:{},jobs:[]};
+    const d={...row.snapshot,id:row.device,received:Date.parse(row.updated_at)/1000,issue:'',recent:{},jobs:row.snapshot.jobs||[]};
     d.status=v.now-d.received>90?'offline':'online';
     for(const c of d.cards){
       const arr=cloudSeries[key(d,c)]??=[];
@@ -208,7 +216,7 @@ async function fetchCloud(){
     }
     return d;
   });
-  return {devices:result,now:v.now,accounts:work?.snapshot.accounts||[],accountsOffline:!work||v.now-Date.parse(work.updated_at)/1000>90,
+  return {devices:result,now:v.now,viewer:v.viewer,accounts:work?.snapshot.accounts||[],accountsOffline:!work||v.now-Date.parse(work.updated_at)/1000>90,
     events:work?.snapshot.events||[],rule:JSON.parse(localStorage.rules||'{"enabled":false,"device":"*","gb":10,"minutes":5}')}
 }
 function remind(next){
@@ -250,7 +258,7 @@ async function refresh(force=false){
     $('#welcome').hidden=true;$('#shell').hidden=false;
     if(!local&&!Object.keys(hist).length&&devices.length&&!loading)readHistory(60).then(()=>{if(page==='home'&&!linked)updateHome()}).catch(()=>{});
     if(force||!$('#side').childElementCount)render();
-    else{sidebar();header();if(page==='home')updateHome();else if(page==='jobs')jobsPage();else if(page==='events')eventPage();else if(page==='settings'&&!dlg)settingsPage();else if(page==='accounts'&&!dlg)accountsPage()}
+    else{sidebar();header();if(page==='home')updateHome();else if(page==='jobs')jobsPage();else if(page==='events')eventPage();else if(page==='settings'&&!dlg)settingsPage();else if(page==='accounts'&&!dlg)accountsPage();else if(page==='access'&&desktop)accessTick();else if(page==='storage')storageTick()}
   }catch(e){
     if(session!==access||mode!==local)return;
     if(e.message==='auth'){if(!local)localStorage.removeItem('viewer');access='';lock('验证已过期，请重新打开。');return}
@@ -273,11 +281,11 @@ function sidebar(){
 }
 function header(){
   const d=host(device);
-  const title=page==='home'&&d?d.name:entries.find(e=>e[0]===page)?.[2];
+  const title=page==='access'?'设备与访问':page==='home'&&d?d.name:entries.find(e=>e[0]===page)?.[2];
   const count=devices.filter(x=>x.status==='online').length;
   const summary=page==='home'?(d?`${d.os||'SSH'} · ${esc(d.user||'—')} · CPU ${fmt(d.cpu,'%')} · 内存 ${fmt(d.ram,'%')}`:
     `${count} 台${mob.matches?'':'机器'}在线 · ${cardsOf(devices).length} 张显卡`):
-    ({jobs:'查看后台运行的训练任务与输出',files:'浏览个人目录，在机器之间传输文件',history:'利用率、显存、温度与功耗',events:'资源提醒与任务动态',accounts:'工作站已登录的服务与手动添加的账号',settings:'管理设备、访问权限与显示偏好'})[page];
+    ({jobs:'查看训练进度、指标曲线与运行状态',storage:'查看磁盘容量与个人目录占用',access:'管理已配对的浏览器与远程控制记录',files:'浏览个人目录，在机器之间传输文件',history:'利用率、显存、温度与功耗',events:'资源提醒与任务动态',accounts:'工作站已登录的服务与手动添加的账号',settings:'管理设备、访问权限与显示偏好'})[page];
   const last=Math.max(0,...devices.map(h=>h.received||0));
   let actions='';
   if(local&&['jobs','home'].includes(page))actions=btn('terminal','SquareTerminal','打开终端')+btn('new','Plus','新建任务','primary');
@@ -285,10 +293,11 @@ function header(){
   if(linked&&page==='home')actions=btn('disconnect','Lock','结束控制')+actions;
   if(desktop&&page==='settings')actions=btn('add','Plus','添加机器','primary');
   if(page==='events')actions=btn('rule','Bell','提醒规则','primary');
-  $('#heading').innerHTML=`<div><h1>${esc(title)}</h1><p>${summary}${page==='home'&&!d?`<span class="desktop muted">·　${retryAfter?'连接异常':'更新于 '+clock(last)}</span>`:''}</p></div><div class="actions">${page==='accounts'?'':actions||btn('retry','RefreshCw','刷新')}</div>${page==='home'?`<div class="mobile">${linked?ib('disconnect','Lock','结束控制'):local?ib('new','Plus','新建任务'):remoteReady?ib('unlock','ShieldCheck','验证控制'):`<small>${retryAfter?'连接异常':clock(last)}</small>`}</div>`:''}`;
+  $('#heading').innerHTML=`<div><h1>${esc(title)}</h1><p>${summary}${page==='home'&&!d?`<span class="desktop muted">·　${retryAfter?'连接异常':'更新于 '+clock(last)}</span>`:''}</p></div><div class="actions">${['accounts','access','storage'].includes(page)?'':actions||btn('retry','RefreshCw','刷新')}</div>${page==='home'?`<div class="mobile">${linked?ib('disconnect','Lock','结束控制'):local?ib('new','Plus','新建任务'):remoteReady?ib('unlock','ShieldCheck','验证控制'):`<small>${retryAfter?'连接异常':clock(last)}</small>`}</div>`:''}`;
   document.title=title+' · GPU Deck';
 }
 function navigate(id){
+  if(id==='access'&&!desktop)return;
   hide();
   page=id;device='*';gpu='';query='';filePath='.';fileHost='';
   scrollTo(0,0);render()
@@ -302,8 +311,9 @@ function accountsPage(){
 }
 function render(){
   if(page!=='accounts')accountsPage.previous='';
-  if((new URLSearchParams(location.search).get('page')==='accounts')!==(page==='accounts'))
-    history.replaceState(null,'',location.pathname+(page==='accounts'?'?page=accounts':''));
+  const route=routable.includes(page)?page:null;
+  if(new URLSearchParams(location.search).get('page')!==route)
+    history.replaceState(null,'',location.pathname+(route?'?page='+route:''));
   sidebar();header();
   const area=$('#content');
   area.innerHTML='';
@@ -313,6 +323,8 @@ function render(){
   if(page==='files')filesPage();
   if(page==='settings')settingsPage();
   if(page==='accounts')accountsPage();
+  if(page==='storage')storagePage();
+  if(page==='access'&&desktop)accessPage();
   if(page==='events')eventPage()
 }
 function trace(values,max=100,large=false){
@@ -434,7 +446,7 @@ function settingsPage(){
  <div class="box"><h3>${desktop?'外网访问':'访问权限'}</h3>
  ${desktop?`<p class="sub mt">${info.cloud.enabled?(info.cloud.issue?'同步失败，正在重试':'监控数据上报于 '+clock(info.cloud.ts)):'尚未配置同步'}</p>
  <p class="sub m8">从手机或其他浏览器配对即可查看，如需远程操作，请另外绑定动态验证码。</p>
- <div class="cluster mt">${info.cloud.enabled?btn('pair','QrCode','配对外网设备','primary')+btn('revoke','Lock','撤销所有配对'):''}</div> <div class="mt">${info.cloud.control?btn('disable','Lock','关闭外网控制','danger'):info.cloud.enabled?btn('bind','ShieldCheck','开启外网控制') : ''}</div>`:linked?`<p class="mt sub">已验证，有效期 30 分钟。直连中断后将恢复只读状态。</p><div class="mt">${btn('disconnect','Lock','结束控制')}</div>`:`<p class="sub mt">当前仅可查看监控。${remoteReady?'使用身份验证器解锁远程操作。':'如需控制，请在工作站上开启二次验证。'}</p><div class="cluster mt">${remoteReady?btn('unlock','ShieldCheck','验证控制','primary'):''}${btn('logout','LogOut','退出此设备')}</div>`}
+ <div class="cluster mt">${info.cloud.enabled?btn('pair','QrCode','配对外网设备','primary')+btn('nav','ShieldCheck','设备与访问','','access'):''}</div> <div class="mt">${info.cloud.control?btn('disable','Lock','关闭外网控制','danger'):info.cloud.enabled?btn('bind','ShieldCheck','开启外网控制') : ''}</div>`:linked?`<p class="mt sub">已验证，有效期 30 分钟。直连中断后将恢复只读状态。</p><div class="mt">${btn('disconnect','Lock','结束控制')}</div>`:`<p class="sub mt">当前仅可查看监控。${info.viewer?.expires?'配对有效期至 '+stamp(info.viewer.expires)+'。':''}${remoteReady?'使用身份验证器解锁远程操作。':'如需控制，请在工作站上开启二次验证。'}</p><div class="cluster mt">${remoteReady?btn('unlock','ShieldCheck','验证控制','primary'):''}${btn('logout','LogOut','退出此设备')}</div>`}
  </div><div class="box"><h3>外观</h3><div class="cluster mt">${Object.entries(modes).map(([v,t])=>btn('theme',v==='dark'?'Moon':v==='light'?'Sun':'Monitor',t,(localStorage.mode||'system')===v?'primary':'',v)).join('')}</div></div>
  <div class="box"><h3>通知</h3><div class="cluster mt">${btn('notify','Bell',NotificationAllowed()?'浏览器通知已启用':'开启浏览器通知')}${btn('rule','Pencil','提醒规则')}</div></div></div>`
 }
@@ -492,14 +504,7 @@ function restricted(){
  $('#content').innerHTML=`<div class="box">${empty('Lock','当前使用外网只读权限','任务、终端与文件操作要求工作站验证。请先在工作站的设置中开启二次验证。',remoteReady?btn('unlock','ShieldCheck','验证控制','primary'):btn('nav','LayoutDashboard','返回概览','','home'))}</div>`
 }
 const allJobs=()=>devices.flatMap(d=>(d.jobs||[]).map(j=>({...j,device:d.id,k:d.id+'/'+j.id}))).sort((a,b)=>b.start-a.start);
-function jobsPage(){
- if(!local)return restricted();
- const jobs=allJobs();
- $('#content').innerHTML=`<div class="box"><div class="between"><h3>后台任务 <span class="count">${jobs.length}</span></h3>${btn('new','Plus','新建任务','quiet')}</div>
- ${jobs.map(j=>`<div data-do="job" data-v="${j.k}" class="entry"><span class="round">${ic(j.state==='运行中'?'Activity':'FileText')}</span><div class="grow"><strong>${esc(j.name)}</strong><p class="sub">${esc(host(j.device).name)} · ${j.cards.length?'GPU '+j.cards.join(', '):'自动'} · ${esc(j.env)} · ${stamp(j.start)}</p></div>
- <span class="pill ${j.state==='运行中'?'good':j.code?'danger':''}">${j.state}</span>${ib('job','ChevronRight','任务详情',j.k)}</div>`).join('')||empty('ListChecks','还没有后台任务','选好机器、显卡和 Conda 环境后启动训练。关闭此网页，任务仍会运行。',btn('new','Plus','新建任务','primary'))}</div>
- <div class="note mt">只记录从此工作台启动的任务。其他正在使用显卡的进程可在概览中查看。</div>`
-}
+function jobsPage(){trainingPage()}
 async function jobInfo(k){
  const j=allJobs().find(j=>j.k===k);if(!j)return;
  show('任务日志',`<div class="stack"><h3>${esc(j.name)}</h3>${params([['机器',host(j.device).name],['状态',j.state],['环境',j.env],['PID',j.pid],['开始时间',stamp(j.start)],['退出码',j.code??'—']])}
@@ -515,9 +520,9 @@ async function jobInfo(k){
  }
  jobLog=null;await load();if(j.state==='运行中'&&$('#log'))jobTimer=setInterval(()=>load().catch(warn),3000)
 }
-async function newJob(k){
+async function newJob(k,preset=null){
  const gpuItem=cardsOf(devices).find(x=>x.k===(k||gpu));
- const dest=gpuItem?.d.id||eligible().find(d=>d.id===device)?.id||eligible()[0]?.id;
+ const dest=(preset?eligible().find(d=>d.id===k)?.id:gpuItem?.d.id)||(!preset&&eligible().find(d=>d.id===device)?.id)||(!preset&&eligible()[0]?.id);
  if(!dest)throw Error('没有在线设备');
  show('新建任务',form(field('任务名称','<input name="name" maxlength="60" placeholder="例如 图像分类 · 第一次训练" required>')+
  field('目标机器',`<select name="device" id="jobhost">${hosts(dest)}</select>`)+
@@ -525,16 +530,31 @@ async function newJob(k){
  field('工作目录','<input name="cwd" value="." required placeholder="相对于个人目录的路径">')+
  field('运行命令','<textarea class="mono" name="command" rows="4" required spellcheck="false" placeholder="python train.py --epochs 20"></textarea>')+
  '<p class="note" id="osinfo"></p>','核对并启动'));
+ const jobform=$('#modalform');
+ if(preset){
+  for(const key of ['name','cwd','command'])jobform.elements[key].value=preset[key]||'';
+ }
+ let configured=false;
  async function setup(){
+  configured=false;
   const d=host($('#jobhost').value);
-  $('#chooseGpu').innerHTML=`<p class="sub">显卡 · 可多选</p><div class="options m8">${d.cards.map(c=>`<label class="choice"><input type="checkbox" name="card" value="${esc(c.id)}" ${key(d,c)===gpuItem?.k?'checked':''}>GPU ${c.idx}<small>余 ${gb(c.free)}</small></label>`).join('')}</div>`;
+  const reuse=preset&&d.id===dest;
+  $('#chooseGpu').innerHTML=`<p class="sub">显卡 · 可多选</p><div class="options m8">${d.cards.map(c=>`<label class="choice"><input type="checkbox" name="card" value="${esc(c.id)}" ${(reuse?preset.cards.includes(c.id):key(d,c)===gpuItem?.k)?'checked':''}>GPU ${c.idx}<small>余 ${gb(c.free)}</small></label>`).join('')}</div>`;
   $('#osinfo').textContent=(d.os==='Windows'?'PowerShell':'Bash')+' · '+d.user+' · '+d.home+'。未勾选显卡时沿用默认设置。选卡仅设置 CUDA 可见设备，不独占显卡。请勿在命令中填写密钥。';
   $('#envs').innerHTML='<option value="">系统环境</option>';
   const vals=await action('envs',{device:d.id});
-  if($('#jobhost')?.value===d.id)$('#envs').innerHTML+=options(vals.map(v=>[v.value,v.name]),'')
+  if(!jobform.isConnected||$('#jobhost')?.value!==d.id)return;
+  $('#envs').innerHTML+=options(vals.map(v=>[v.value,v.name]),reuse?preset.env:'');
+  if(reuse){
+   const missing=preset.cards.some(id=>!d.cards.some(c=>c.id===id));
+   const envMissing=preset.env&&!vals.some(v=>v.value===preset.env);
+   if(missing||envMissing)$('#osinfo').textContent+=' 原显卡或环境有变化，请重新核对选择。'
+  }
+  configured=true
  }
  $('#jobhost').onchange=()=>setup().catch(warn);
  submit(async (data,f)=>{
+  if(!configured)throw Error('正在加载目标机器的运行环境，请稍后再试');
   data.cards=new FormData(f).getAll('card');delete data.card;
   const d=host(data.device);
   if(!confirm('在 '+d.name+'（'+d.user+'）启动任务「'+data.name+'」？\n'+data.command))throw Error('已取消，未启动任务');
@@ -645,6 +665,9 @@ function copyFile(f){
 
 async function handle(a,v){
  if(a.startsWith('acct'))return accountHandle(a,v);
+ if(a.startsWith('access'))return accessHandle(a,v);
+ if(a.startsWith('train'))return trainingHandle(a,v);
+ if(a.startsWith('disk'))return storageHandle(a,v);
  if(a==='close'){if(dlg==='验证远程控制'&&!linked)disconnect();return hide()}
  if(a==='unlock')return unlock();
  if(a==='disconnect')return disconnect('已恢复只读模式');

@@ -1,0 +1,74 @@
+.train-page,.train-drawer{overflow-wrap:anywhere}
+.train-page>.section-head:first-child,.train-mobile+.section-head{margin-top:0}
+.train-mobile{gap:9px;margin-bottom:22px}
+.train-mobile button{flex:1;padding:0 8px}
+.train-viewer,.train-foot,.train-item{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.train-viewer{margin-bottom:18px}
+.train-viewer+.section-head{margin-top:22px}
+.train-grid{display:grid;gap:17px;grid-template-columns:repeat(auto-fit,minmax(min(100%,465px),1fr))}
+.train-card h3,.train-drawer h3{line-height:1.5}
+.train-meta,.train-note,.train-alert,.train-result{font-size:13px;margin-top:5px;color:var(--sub)}
+.train-alert,.train-note{margin-top:12px}
+.train-result{color:var(--ink)}
+.train-alert{color:var(--negative)}
+.train-alert .icon,.train-note .icon{width:15px;height:15px;margin-right:6px;vertical-align:-3px}
+.train-progress{margin-top:21px;color:var(--sub);font-size:13px}
+.train-progress strong{font-weight:570;color:var(--ink)}
+.train-progress .cluster{gap:18px}
+.train-progress .meter{height:6px}
+.train-progress .meter i{background:var(--trace)}
+.train-readings{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:24px 0 8px}
+.train-readings>div{padding:0 clamp(12px,1.4vw,25px);display:grid;align-content:start;gap:6px}
+.train-readings>div:first-child{padding-left:0}
+.train-readings>div:last-child{padding-right:0}
+.train-readings>div+div{border-left:1px solid var(--line)}
+.train-readings strong{font-size:clamp(18px,1.7vw,24px);font-weight:570;letter-spacing:-.04em}
+.train-curve{width:100%;height:39px;display:block;color:var(--trace);margin-top:3px;overflow:visible}
+.train-large .train-curve{height:98px;margin-bottom:5px}
+.train-no-curve{font-size:12px;color:var(--muted);background:var(--paper);border-radius:7px;display:grid;place-items:center;min-height:98px;padding:8px}
+.train-foot{border-top:1px solid var(--line);padding-top:15px;margin-top:20px}
+.train-actions,.train-choices{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.train-actions button,.train-files button,.train-drawer .train-item button,.train-choices button{font-size:13px;height:34px;gap:6px;padding:0 11px}
+.train-actions .icon,.train-files .icon,.train-item .icon,.train-choices .icon{width:16px;height:16px}
+.train-list.box{padding:3px 22px}
+.train-list .train-item{padding:18px 0;gap:20px}
+.train-list .train-item>.grow{min-width:min(100%,260px)}
+.train-list .train-item .row{justify-content:flex-start}
+.train-list .train-item .row strong{flex:0 1 auto}
+.train-more{margin:10px auto;display:flex;color:var(--sub)}
+.train-drawer{grid-template-columns:minmax(0,1fr)}
+.train-drawer .stack{grid-template-columns:minmax(0,1fr)}
+.train-analysis{padding:20px 0 0;border-top:1px solid var(--line)}
+.train-files{border-block:1px solid var(--line);padding:14px 0;display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+.train-files p{margin-top:3px}
+.train-choices{margin-top:8px}
+.train-choices button{white-space:normal;text-align:left;height:auto;min-height:34px;padding:7px 11px;overflow-wrap:anywhere;max-width:100%}
+@media(max-width:760px){
+ .train-list.box{padding:0 16px}
+ .train-list .train-item{gap:11px;padding:15px 0}
+ .train-list .train-item>.grow{min-width:100%}
+ .train-actions{gap:7px}
+ .train-actions button,.train-files button,.train-drawer .train-item button{height:36px;padding:0 10px;font-size:13px}
+ .train-actions .icon{display:none}
+ .train-meta,.train-result,.train-progress,.train-note,.train-alert{font-size:12px}
+ .train-readings{margin:19px 0 3px}
+ .train-readings>div{padding:0 10px}
+ .train-readings strong{font-size:clamp(15px,4.1vw,20px)}
+ .train-curve{height:32px}
+ .train-progress .cluster{gap:10px}
+ .train-progress .between{gap:6px}
+ .train-drawer .train-large{grid-template-columns:minmax(0,1fr);gap:20px}
+ .train-large>div{border-left:0!important;grid-template-columns:auto 1fr;align-items:baseline;column-gap:11px;padding:0}
+ .train-large .train-curve,.train-large .train-no-curve,.train-large small:last-child{grid-column:1/-1}
+ .train-large .train-curve{height:74px}
+ .train-no-curve{min-height:36px}
+ .train-foot{gap:10px}
+ .train-viewer{gap:4px}
+}
+@media(max-width:385px){
+ .train-readings:not(.train-large)>div{padding-inline:6px}
+ .train-readings:not(.train-large)>div:first-child{padding-left:0}
+ .train-readings:not(.train-large)>div:last-child{padding-right:0}
+ .train-actions{gap:5px}
+ .train-actions button{font-size:12px;padding:0 7px}
+}
