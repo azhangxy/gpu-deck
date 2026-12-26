@@ -95,10 +95,10 @@ async function remoteDownload(f){
 const endpoint='https://dhsbchgezfqvljgxudcy.supabase.co/functions/v1/gpu-monitor';
 const publicSite='https://azhangxy.github.io/gpu-deck/';
 const init=new URLSearchParams(location.hash.slice(1));
-const routable=['jobs','accounts','storage','deadlines',...(desktop?['access']:[])];
+const routable=['home','jobs','accounts','storage','deadlines',...(desktop?['access']:[])];
 const requested=new URLSearchParams(location.search).get('page');
-const landing=routable.includes(requested)?requested:'home';
-if(location.hash) history.replaceState(null,'',location.pathname+(landing==='home'?'':'?page='+landing));
+const landing=routable.includes(requested)?requested:'deadlines';
+if(location.hash) history.replaceState(null,'',location.pathname+'?page='+landing);
 if(desktop&&init.has('entry'))sessionStorage.entry=init.get('entry');
 let access=local?sessionStorage.entry:localStorage.viewer;
 let page=landing, device='*', gpu='', mine=false, graphics=false, query='', order='mem',ascending=false, info={}, onlineAt=0, compact=false, dlg='', hist={}, range=60, metric=1;
@@ -175,6 +175,7 @@ async function cloud(op,payload,token=access){
 }
 const action=(op,data={})=>request('action',{op,...data});
 function lock(message=''){
+  submissionCalendar.reset();
   accountsPage.previous='';trainingPage.previous='';jobLog=null;
   hide();devices=[];info={};hist={};cloudSeries={};procSamples.clear();onlineAt=0;
   alerts=[];oldEvents=[];remoteReady=false;page=landing;device='*';gpu='';mine=false;query='';graphics=false;
@@ -299,6 +300,7 @@ function header(){
 function navigate(id){
   if(id==='access'&&!desktop)return;
   hide();
+  if(id==='deadlines')submissionCalendar.reset();
   page=id;device='*';gpu='';query='';filePath='.';fileHost='';
   scrollTo(0,0);render()
 }

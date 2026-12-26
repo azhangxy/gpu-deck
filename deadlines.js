@@ -9,7 +9,11 @@ const submissionCalendar=(()=>{
  const urlBase='https://ccfddl.com/conference/',cacheKey='deck.ddl.feed.v1';
  const DAY=86400000;
  let base,items=[],updateAt=0,loading=false,failed=false,lastAttempt=0,clockId,rollAt=0;
- let tab='conf',text='',topic='',rank='',year='',month='',scope='',sort='time';
+ let tab,text,topic,rank,year,month,scope,sort;
+ function reset(nextTab='saved'){
+  tab=nextTab;text=month=topic=rank=scope=year='';sort='time'
+ }
+ reset();
  function read(key,fallback){try{return JSON.parse(localStorage.getItem(key))??fallback}catch{return fallback}}
  function save(key,value){try{localStorage.setItem(key,JSON.stringify(value));return true}catch{return false}}
  const saved=new Set([read('deck.ddl.saved',[])].flat().filter(s=>typeof s==='string'));
@@ -237,12 +241,20 @@ const submissionCalendar=(()=>{
   }).join('')}</div></div>`
  }
  function tabs(){
-  return [['conf','会议',base.conferences.length],['journal','期刊',base.journals.length],['saved','我的关注',saved.size]].map(([id,name,n])=>
+  return [['saved','我的关注',saved.size],['conf','会议',base.conferences.length],['journal','期刊',base.journals.length]].map(([id,name,n])=>
    btn('ddlTab',id==='saved'?'DdlStar':'',name+'<small>'+n+'</small>',tab===id?'is-on':'',id)).join('')
  }
  function renderList(){
   if(!$('#ddl-list')||!base)return;
   $('#ddl-tabs').innerHTML=tabs();
+  const noSaved=tab==='saved'&&!saved.size;
+  $('.ddl-filters').hidden=$('#ddl-month-strip').hidden=$('#ddl-headline').hidden=noSaved;
+  $('[data-do=ddlBundle]').disabled=!saved.size;
+  if(noSaved){
+   $('#ddl-list').innerHTML=empty('DdlStar','还没有关注的会议或期刊','点击会议或期刊名称旁的星标，首页就会显示它的投稿日程。',
+    '<div class="row">'+btn('ddlTab','','浏览会议','primary','conf')+btn('ddlTab','','浏览期刊','','journal')+'</div>');
+   rollAt=Date.now()+60000;syncLabel();return
+  }
   const source=items.filter(match);
   const rows=source.map(choose).filter(x=>x&&scoped(x));
   const priorities={live:0,pending:1,rolling:2,closed:3};
@@ -258,7 +270,7 @@ const submissionCalendar=(()=>{
   const clearing=month||topic||rank||year||scope||text||sort!=='time';
   $('#ddl-headline').innerHTML=`<span>共 <b>${rows.length}</b> 项${display}　<span class="ddl-live">${rows.filter(x=>x.state==='live').length} 项倒计时中</span></span>${clearing?btn('ddlReset','','清除筛选','link'):''}`;
   $('#ddl-list').innerHTML=rows.length?`<div class="ddl-thead"><span>${tab==='conf'?'会议':tab==='journal'?'期刊':'投稿目标'} / CCF</span><span>摘要截止</span><span>全文截止</span><span>下一节点倒计时</span><span>历史录用率</span><span>链接</span></div>`+rows.map(entry).join(''):
-   empty('DdlCalendar',tab==='saved'&&!saved.size?'还没有关注的会议或期刊':'没有符合条件的结果',tab==='saved'&&!saved.size?'点击名称边的星标，即可在此集中查看。':'试试其他关键词、领域或届次。',btn('ddlReset','','重置筛选'));
+   empty('DdlCalendar','没有符合条件的结果','试试其他关键词、领域或届次。',btn('ddlReset','','重置筛选'));
   const upcoming=items.flatMap(v=>v.rows.flatMap(r=>[r.abstract,r.full])).filter(d=>typeof d==='number'&&d>Date.now());
   rollAt=Math.min(Date.now()+60000,...upcoming);
   syncLabel()
@@ -391,9 +403,7 @@ const submissionCalendar=(()=>{
   if(a==='ddlRefresh')return refreshFeed(true);
   if(a==='ddlMonth'){month=month===v?'':v;scope='';$('#ddl-scope').value='';return renderList()}
   if(a==='ddlTab'||a==='ddlReset'){
-   if(a==='ddlTab')tab=v;
-   else if(tab==='saved'&&!saved.size)tab='conf';
-   text=month=topic=rank=scope=year='';sort='time';view()
+   reset(a==='ddlTab'?v:tab);view()
   }
  }
  async function download(url){
@@ -443,7 +453,7 @@ const submissionCalendar=(()=>{
   view();
   if(Date.now()-Math.max(updateAt,lastAttempt)>DAY)refreshFeed()
  }
- return {start,handle}
+ return {start,handle,reset}
 })();
 
 
