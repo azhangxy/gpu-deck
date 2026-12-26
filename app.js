@@ -95,7 +95,7 @@ async function remoteDownload(f){
 const endpoint='https://dhsbchgezfqvljgxudcy.supabase.co/functions/v1/gpu-monitor';
 const publicSite='https://azhangxy.github.io/gpu-deck/';
 const init=new URLSearchParams(location.hash.slice(1));
-const routable=['jobs','accounts','storage',...(desktop?['access']:[])];
+const routable=['jobs','accounts','storage','deadlines',...(desktop?['access']:[])];
 const requested=new URLSearchParams(location.search).get('page');
 const landing=routable.includes(requested)?requested:'home';
 if(location.hash) history.replaceState(null,'',location.pathname+(landing==='home'?'':'?page='+landing));
@@ -124,7 +124,7 @@ function rememberProcesses(){
   }
  }
 }
-const entries=[['home','LayoutDashboard','概览'],['jobs','ListChecks','任务'],['files','ArrowRightLeft','文件传输'],['storage','HardDrive','存储空间'],['history','History','历史记录'],['events','Bell','通知'],['accounts','Users','账号与额度'],['settings','Settings','设置']];
+const entries=[['home','LayoutDashboard','概览'],['jobs','ListChecks','任务'],['files','ArrowRightLeft','文件传输'],['storage','HardDrive','存储空间'],['history','History','历史记录'],['events','Bell','通知'],['accounts','Users','账号与额度'],['deadlines','DdlCalendar','投稿日历'],['settings','Settings','设置']];
 const modes={light:'浅色',dark:'深色',system:'跟随系统'};
 const theme=()=>{const m=localStorage.mode||'system';document.documentElement.dataset.mode=m==='system'?(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'):m};
 theme();matchMedia('(prefers-color-scheme:dark)').addEventListener('change',theme);
@@ -285,7 +285,7 @@ function header(){
   const count=devices.filter(x=>x.status==='online').length;
   const summary=page==='home'?(d?`${d.os||'SSH'} · ${esc(d.user||'—')} · CPU ${fmt(d.cpu,'%')} · 内存 ${fmt(d.ram,'%')}`:
     `${count} 台${mob.matches?'':'机器'}在线 · ${cardsOf(devices).length} 张显卡`):
-    ({jobs:'查看训练进度、指标曲线与运行状态',storage:'查看磁盘容量与个人目录占用',access:'管理已配对的浏览器与远程控制记录',files:'浏览个人目录，在机器之间传输文件',history:'利用率、显存、温度与功耗',events:'资源提醒与任务动态',accounts:'工作站已登录的服务与手动添加的账号',settings:'管理设备、访问权限与显示偏好'})[page];
+    ({deadlines:'会议与期刊的投稿节点、倒计时与历年录用率',jobs:'查看训练进度、指标曲线与运行状态',storage:'查看磁盘容量与个人目录占用',access:'管理已配对的浏览器与远程控制记录',files:'浏览个人目录，在机器之间传输文件',history:'利用率、显存、温度与功耗',events:'资源提醒与任务动态',accounts:'工作站已登录的服务与手动添加的账号',settings:'管理设备、访问权限与显示偏好'})[page];
   const last=Math.max(0,...devices.map(h=>h.received||0));
   let actions='';
   if(local&&['jobs','home'].includes(page))actions=btn('terminal','SquareTerminal','打开终端')+btn('new','Plus','新建任务','primary');
@@ -293,7 +293,7 @@ function header(){
   if(linked&&page==='home')actions=btn('disconnect','Lock','结束控制')+actions;
   if(desktop&&page==='settings')actions=btn('add','Plus','添加机器','primary');
   if(page==='events')actions=btn('rule','Bell','提醒规则','primary');
-  $('#heading').innerHTML=`<div><h1>${esc(title)}</h1><p>${summary}${page==='home'&&!d?`<span class="desktop muted">·　${retryAfter?'连接异常':'更新于 '+clock(last)}</span>`:''}</p></div><div class="actions">${['accounts','access','storage'].includes(page)?'':actions||btn('retry','RefreshCw','刷新')}</div>${page==='home'?`<div class="mobile">${linked?ib('disconnect','Lock','结束控制'):local?ib('new','Plus','新建任务'):remoteReady?ib('unlock','ShieldCheck','验证控制'):`<small>${retryAfter?'连接异常':clock(last)}</small>`}</div>`:''}`;
+  $('#heading').innerHTML=`<div><h1>${esc(title)}</h1><p>${summary}${page==='home'&&!d?`<span class="desktop muted">·　${retryAfter?'连接异常':'更新于 '+clock(last)}</span>`:''}</p></div><div class="actions">${['accounts','access','storage','deadlines'].includes(page)?'':actions||btn('retry','RefreshCw','刷新')}</div>${page==='home'?`<div class="mobile">${linked?ib('disconnect','Lock','结束控制'):local?ib('new','Plus','新建任务'):remoteReady?ib('unlock','ShieldCheck','验证控制'):`<small>${retryAfter?'连接异常':clock(last)}</small>`}</div>`:''}`;
   document.title=title+' · GPU Deck';
 }
 function navigate(id){
@@ -324,6 +324,7 @@ function render(){
   if(page==='settings')settingsPage();
   if(page==='accounts')accountsPage();
   if(page==='storage')storagePage();
+  if(page==='deadlines')submissionCalendar.start().catch(warn);
   if(page==='access'&&desktop)accessPage();
   if(page==='events')eventPage()
 }
@@ -664,6 +665,7 @@ function copyFile(f){
 
 
 async function handle(a,v){
+ if(a.startsWith('ddl'))return submissionCalendar.handle(a,v);
  if(a.startsWith('acct'))return accountHandle(a,v);
  if(a.startsWith('access'))return accessHandle(a,v);
  if(a.startsWith('train'))return trainingHandle(a,v);
